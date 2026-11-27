@@ -1,4 +1,3 @@
-
 var onScrollDiv = (function () {
 
 	var vw = 0, vh = 0;
@@ -259,6 +258,10 @@ var onScrollDiv = (function () {
 		var bgSrc = cleanValue(rawBg);
 		var href = cleanValue(rawHref);
 
+		if (href !== null && tag !== 'link') {
+			href = href.replace(/-inner_redirect-/g, '');
+		}
+
 		if (rawSrc !== null && src === null) el.removeAttribute('data-src');
 		if (rawSrcset !== null && srcset === null) el.removeAttribute('data-srcset');
 		if (rawBg !== null && bgSrc === null) el.removeAttribute('data-bg-src');
@@ -475,6 +478,6 @@ var onScrollDiv = (function () {
 		for (var i = 0, len = nodes.length; i < len; i++) {
 			processElement(nodes[i], false);
 		}
-	};
 
+	};
 })();
