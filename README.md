@@ -6,7 +6,7 @@
 
 A tiny, dependency-free lazy-loading utility for images, `srcset`, CSS backgrounds, scripts, stylesheets, and anchor links. Driven by scroll/resize events, with per-element thresholds, unit-aware distances, load delays, and CSS-class hooks for fade-in effects.
 
-**[Live demo](#)**
+**[CodePen demo](https://codepen.io/editor/sv-lotos/pen/01a21d4c-7dc5-7c16-8cd1-956f212cdb9a)**
 
 ---
 
