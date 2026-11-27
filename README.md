@@ -1,4 +1,4 @@
-# Lightweight Scroll-Driven Lazy Loader
+# Lightweight Scroll-Driven Vanilla JS Lazy Loader
 
 [![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#)
 [![Browser support](https://img.shields.io/badge/browsers-evergreen%20%2B%20IE11-blue.svg)](#browser-support)
