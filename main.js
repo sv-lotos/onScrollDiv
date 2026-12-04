@@ -108,6 +108,24 @@ var onScrollDiv = (function () {
 		}
 	}
 
+	function sameUrlValue(value, targetUrl) {
+		if (!value || !targetUrl) return false;
+		if (value === targetUrl) return true;
+
+		try {
+			var anchor = document.createElement('a');
+			anchor.href = value;
+			var current = anchor.href;
+
+			anchor.href = targetUrl;
+
+			return current === anchor.href;
+		}
+		catch (e) {
+			return false;
+		}
+	}
+
 	function getLoadTarget(el) {
 		var tag = el.tagName.toLowerCase();
 
@@ -125,6 +143,20 @@ var onScrollDiv = (function () {
 		}
 
 		return el;
+	}
+
+	function removeLazyAttributes(el, loadElement, loadHref) {
+		if (loadElement) {
+			el.removeAttribute('data-src');
+			el.removeAttribute('data-srcset');
+			el.removeAttribute('data-bg-src');
+		}
+
+		if (loadHref && el.tagName.toLowerCase() === 'link') {
+			el.removeAttribute('data-href');
+		}
+
+		el.removeAttribute('data-lazy-loading');
 	}
 
 	function watchResource(el, tracker, checkExisting) {
@@ -179,13 +211,92 @@ var onScrollDiv = (function () {
 		}
 	}
 
-	function createTracker(el, count) {
+	function watchImageClone(el) {
+		if (el.__onScrollDivLoading || hasClass(el, '_loaded_')) return;
+
+		el.__onScrollDivClone = true;
+		el.__onScrollDivLoading = true;
+
+		el.setAttribute('data-lazy-loading', 'true');
+
+		watchResource(el, function(success) {
+			el.__onScrollDivLoading = false;
+			el.__onScrollDivClone = false;
+
+			markLoaded(el);
+
+			if (!success) markError(el);
+
+			el.removeAttribute('data-lazy-loading');
+		}, true);
+	}
+
+	function propagateImageClones(source, src, srcset) {
+		var currentSrc = source.currentSrc || source.src || null;
+		var images = document.getElementsByTagName('img');
+
+		for (var i = 0; i < images.length; i++) {
+			var img = images[i];
+
+			if (img === source) continue;
+			if (img.__onScrollDivLoading) continue;
+			if (hasClass(img, '_loaded_')) continue;
+
+			var dataSrc = cleanValue(img.getAttribute('data-src'));
+			var dataSrcset = cleanValue(img.getAttribute('data-srcset'));
+
+			var actualMatch = false;
+			var lazyMatch = false;
+
+			if (src !== null) {
+				if (sameUrl(img, 'src', src)) {
+					actualMatch = true;
+				}
+
+				if (dataSrc !== null && sameUrlValue(dataSrc, src)) {
+					lazyMatch = true;
+				}
+			}
+
+			if (srcset !== null) {
+				if (img.getAttribute('srcset') === srcset) {
+					actualMatch = true;
+				}
+
+				if (dataSrcset === srcset) {
+					lazyMatch = true;
+				}
+			}
+
+			if (currentSrc && sameUrlValue(img.currentSrc, currentSrc)) {
+				actualMatch = true;
+			}
+
+			if (!actualMatch && !lazyMatch) continue;
+
+			img.__onScrollDivClone = true;
+
+			if (lazyMatch) {
+				activateTasks(img, true, false);
+
+				if (img.__onScrollDivLoading || hasClass(img, '_loaded_')) {
+					continue;
+				}
+
+				img.__onScrollDivClone = false;
+			}
+
+			watchImageClone(img);
+		}
+	}
+
+	function createTracker(el, count, loadElement, loadHref, syncClones, src, srcset) {
 		var left = count;
 		var failed = false;
 		var finished = false;
 
-		removeClass(el, '_loaded_');
-		removeClass(el, '_error_');
+		el.__onScrollDivLoading = true;
+		el.setAttribute('data-lazy-loading', 'true');
 
 		return function(success) {
 			if (finished) return;
@@ -200,6 +311,15 @@ var onScrollDiv = (function () {
 				markLoaded(el);
 
 				if (failed) markError(el);
+
+				removeLazyAttributes(el, loadElement, loadHref);
+
+				el.__onScrollDivLoading = false;
+				el.__onScrollDivClone = false;
+
+				if (syncClones) {
+					propagateImageClones(el, src, srcset);
+				}
 			}
 		};
 	}
@@ -243,6 +363,8 @@ var onScrollDiv = (function () {
 	function activateTasks(el, loadElement, loadHref) {
 		var tag = el.tagName.toLowerCase();
 
+		if (el.__onScrollDivLoading) return;
+
 		if (loadElement && hasClass(el, 'lazy-bg') && !hasClass(el, 'lazy-done')) {
 			removeClass(el, 'lazy-bg');
 			addClass(el, 'lazy-done');
@@ -275,6 +397,14 @@ var onScrollDiv = (function () {
 
 		var hasLinkHref = loadHref && tag === 'link' && href !== null;
 
+		if (loadHref && tag !== 'link' && href !== null) {
+			el.removeAttribute('data-href');
+
+			if (!sameUrl(el, 'href', href)) {
+				el.setAttribute('href', href);
+			}
+		}
+
 		var count = 0;
 
 		if (hasSourceResource) count++;
@@ -282,22 +412,32 @@ var onScrollDiv = (function () {
 		if (hasLinkHref) count++;
 
 		if (count === 0) {
-			if (loadHref && href !== null) {
-				el.removeAttribute('data-href');
-
-				if (tag !== 'link' && !sameUrl(el, 'href', href)) {
-					el.setAttribute('href', href);
-				}
+			if (loadElement) {
+				if (rawSrc !== null) el.removeAttribute('data-src');
+				if (rawSrcset !== null) el.removeAttribute('data-srcset');
+				if (rawBg !== null) el.removeAttribute('data-bg-src');
 			}
 
-			if (rawSrc !== null) el.removeAttribute('data-src');
-			if (rawSrcset !== null) el.removeAttribute('data-srcset');
-			if (rawBg !== null) el.removeAttribute('data-bg-src');
+			el.removeAttribute('data-lazy-loading');
 
 			return;
 		}
 
-		var tracker = createTracker(el, count);
+		var syncClones =
+			tag === 'img' &&
+			hasSourceResource &&
+			!hasLinkHref &&
+			!el.__onScrollDivClone;
+
+		var tracker = createTracker(
+			el,
+			count,
+			loadElement,
+			loadHref,
+			syncClones,
+			src,
+			srcset
+		);
 
 		var sourceTarget = null;
 		var sourceSame = true;
@@ -324,19 +464,15 @@ var onScrollDiv = (function () {
 			watchResource(el, tracker, hrefSame);
 		}
 
-		if (rawSrcset !== null) {
-			el.removeAttribute('data-srcset');
-
-			if (hasSrcset && el.getAttribute('srcset') !== srcset) {
+		if (rawSrcset !== null && hasSrcset) {
+			if (el.getAttribute('srcset') !== srcset) {
 				el.setAttribute('srcset', srcset);
 				sourceChanged = true;
 			}
 		}
 
-		if (rawSrc !== null) {
-			el.removeAttribute('data-src');
-
-			if (hasSrc && !sameUrl(el, 'src', src)) {
+		if (rawSrc !== null && hasSrc) {
+			if (!sameUrl(el, 'src', src)) {
 				el.setAttribute('src', src);
 				sourceChanged = true;
 			}
@@ -350,22 +486,11 @@ var onScrollDiv = (function () {
 			}
 		}
 
-		if (rawHref !== null) {
-			el.removeAttribute('data-href');
-
-			if (href !== null) {
-				if (tag === 'link') {
-					if (!hrefSame) el.setAttribute('href', href);
-				}
-				else {
-					if (!sameUrl(el, 'href', href)) el.setAttribute('href', href);
-				}
-			}
+		if (rawHref !== null && tag === 'link' && href !== null) {
+			if (!hrefSame) el.setAttribute('href', href);
 		}
 
 		if (hasBg) {
-			el.removeAttribute('data-bg-src');
-
 			preloadImage(bgSrc, function(success) {
 				if (success && el.style) {
 					try {
@@ -384,6 +509,8 @@ var onScrollDiv = (function () {
 	}
 
 	function processElement(el, ignoreDelay) {
+		if (el.__onScrollDivLoading) return;
+
 		var tag = el.tagName.toLowerCase();
 
 		var hasElementTask;
